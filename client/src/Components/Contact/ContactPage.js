@@ -53,7 +53,7 @@ const ContactPage = () => {
   const contactLinks = [
     { href: 'mailto:harrison.d.martin@gmail.com', Icon: MailIcon, label: 'Email', subtext: 'harrison.d.martin@gmail.com' },
     { href: 'tel:3038842648', Icon: PhoneIcon, label: 'Phone', subtext: '303-884-2648' },
-    { href: 'https://www.linkedin.com/in/harrison-martin-27/', Icon: LinkedinIcon, label: 'LinkedIn', subtext: 'Harrison Martin' },
+    { href: 'https://www.linkedin.com/in/harrison-martin-872424239/', Icon: LinkedinIcon, label: 'LinkedIn', subtext: 'Harrison Martin' },
     { href: 'https://github.com/harri665', Icon: GithubIcon, label: 'GitHub', subtext: 'harri665' },
   ];
 
