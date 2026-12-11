@@ -10,6 +10,7 @@ import CSHomePage from './Components/Homepage/CSHomePage';
 import BlogIndex from './Components/Blog/BlogIndex';
 import { apiUrl } from './utils/api';
 import { startVisit } from './utils/visitor';
+import { getReferral } from './utils/referral';
 import { detectSiteMode, SITE_MODES } from './utils/siteMode';
 
 const ProjectDetails = lazy(() => import('./Components/ProjectDetails/ProjectDetails'));
@@ -46,7 +47,9 @@ function MainRoutes({ siteMode }) {
   useEffect(() => {
     const host = typeof window !== 'undefined' ? window.location.hostname : 'unknown-host';
     const page = `${host}${location.pathname}`;
-    const logged = fetch(apiUrl(`/load?page=${encodeURIComponent(page)}`))
+    const ref = getReferral();
+    const refParam = ref ? `&ref=${encodeURIComponent(ref)}` : '';
+    const logged = fetch(apiUrl(`/load?page=${encodeURIComponent(page)}${refParam}`))
       .then(async (res) => {
         const contentType = res.headers.get('content-type') || '';
         const bodyText = await res.text();

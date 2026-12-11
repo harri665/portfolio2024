@@ -6,6 +6,10 @@ import App from './App';
 import ErrorBoundary from './Components/ErrorBoundary';
 import reportWebVitals from './reportWebVitals';
 import { detectSiteMode, getSiteHref, SITE_MODES } from './utils/siteMode';
+import { captureReferral } from './utils/referral';
+
+// before the router reads the address, so ?ref= never shows up in its location
+captureReferral();
 
 // old art links: harrison-martin.com/#/projects/<id>. keep the hash, it can point at an asset
 const legacyProject = window.location.hash.match(/^#\/projects\/([^/#?]+)/);

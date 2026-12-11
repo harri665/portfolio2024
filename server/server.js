@@ -455,6 +455,10 @@ app.get('/api/load', async (req, res) => {
     const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
     const { os, browser, platform, source } = req.useragent;
     const page = req.query.page || 'unknown';
+    // referral tag from a link Harrison sent out (?ref=res-ml on a resume, cl-<company> on a letter)
+    const ref = typeof req.query.ref === 'string' && /^[a-z0-9][a-z0-9._-]{0,39}$/i.test(req.query.ref)
+      ? req.query.ref.toLowerCase()
+      : undefined;
 
     const locationResponse = await axios.get(`http://ip-api.com/json/${ip}`, {
       params: { fields: IP_API_FIELDS },
@@ -488,6 +492,7 @@ app.get('/api/load', async (req, res) => {
       platform,
       userAgent: source,
       pageAccessed: page,
+      ...(ref && { ref }),
       location: locationData,
       headers: requestSigns(req),
     });

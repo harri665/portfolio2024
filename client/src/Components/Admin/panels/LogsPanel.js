@@ -18,7 +18,60 @@ const FILTERS = [
   { key: 'bots', label: 'Bots', test: (v) => v === 'bot' || v === 'likely-bot' },
   { key: 'unknown', label: 'Unknown', test: (v) => v === 'unknown' },
   { key: 'tests', label: 'Tests', test: (v) => v === 'test' },
+  { key: 'referred', label: 'From links', test: (v, visitor) => v !== 'test' && visitor.refs.length > 0 },
 ];
+
+// what a ref tag means: res-<variant> a resume, cl-<company> a cover letter, utm-<site> a utm_source
+function describeRef(ref) {
+  if (ref.startsWith('res-')) return `resume (${ref.slice(4)})`;
+  if (ref.startsWith('cl-')) return `cover letter, ${ref.slice(3)}`;
+  if (ref.startsWith('utm-')) return `from ${ref.slice(4)}`;
+  return ref;
+}
+
+function RefBadge({ refTag }) {
+  return (
+    <span
+      title={refTag}
+      className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] ${TONE.violet}`}
+    >
+      {describeRef(refTag)}
+    </span>
+  );
+}
+
+function ReferralSummary({ visitors }) {
+  const byRef = {};
+  visitors.forEach((v) =>
+    v.refs.forEach((ref) => {
+      const row = (byRef[ref] = byRef[ref] || { ref, people: 0, views: 0, newest: v.newest });
+      row.people += 1;
+      row.views += v.entries.filter((e) => e.ref === ref).length;
+      if (new Date(v.newest) > new Date(row.newest)) row.newest = v.newest;
+    })
+  );
+  const rows = Object.values(byRef).sort((a, b) => new Date(b.newest) - new Date(a.newest));
+  if (!rows.length) return null;
+  return (
+    <Card className="mb-6">
+      <CardHeader title="Referral links" meta={`${rows.length} tag${rows.length === 1 ? '' : 's'}`} />
+      <div className="divide-y divide-white/5">
+        {rows.map((row) => (
+          <div key={row.ref} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5">
+            <span className="flex items-center gap-2">
+              <RefBadge refTag={row.ref} />
+              <span className="font-mono text-[10px] text-white/30">{row.ref}</span>
+            </span>
+            <span className="text-xs text-white/45">
+              {row.people} visitor{row.people === 1 ? '' : 's'} · {row.views} view{row.views === 1 ? '' : 's'} ·
+              last {new Date(row.newest).toLocaleString()}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
 
 function describeLocation(location) {
   if (!location) return null;
@@ -113,7 +166,7 @@ function RelightSummary({ entries }) {
 }
 
 function Visitor({ visitor, open, onToggle }) {
-  const { ip, entries, newest, verdict, score, reasons, judged } = visitor;
+  const { ip, entries, newest, verdict, score, reasons, judged, refs } = visitor;
   const where = describeLocation(entries[0].location);
   const isp = entries[0].location?.isp;
   return (
@@ -128,6 +181,9 @@ function Visitor({ visitor, open, onToggle }) {
           <span className="font-mono text-sm text-white/85">{ip}</span>
           {where && <span className="text-xs text-white/45">{where}</span>}
           {isp && <span className="truncate text-xs text-white/30">{isp}</span>}
+          {refs.map((ref) => (
+            <RefBadge key={ref} refTag={ref} />
+          ))}
         </span>
         <span className="flex items-center gap-3 text-xs text-white/35">
           <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-white/40">
@@ -182,6 +238,7 @@ function Entry({ log, verdict, score }) {
         <span className="flex min-w-0 items-center gap-2">
           <VerdictBadge verdict={verdict} score={score} />
           <span className="truncate font-mono text-xs text-white/70">{log.pageAccessed}</span>
+          {log.ref && <RefBadge refTag={log.ref} />}
         </span>
         <span className="text-[10px] text-white/30">{new Date(log.timestamp).toLocaleString()}</span>
       </div>
@@ -238,16 +295,17 @@ export default function LogsPanel({ adminFetch }) {
     return Object.entries(byIp)
       .map(([ip, entries]) => {
         const sorted = [...entries].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-        return { ip, entries: sorted, newest: sorted[0]?.timestamp, ...judgeVisitor(sorted) };
+        const refs = [...new Set(sorted.map((e) => e.ref).filter(Boolean))];
+        return { ip, entries: sorted, newest: sorted[0]?.timestamp, refs, ...judgeVisitor(sorted) };
       })
       .sort((a, b) => new Date(b.newest) - new Date(a.newest));
   }, [logs]);
 
   const counts = useMemo(
-    () => Object.fromEntries(FILTERS.map((f) => [f.key, visitors.filter((v) => f.test(v.verdict)).length])),
+    () => Object.fromEntries(FILTERS.map((f) => [f.key, visitors.filter((v) => f.test(v.verdict, v)).length])),
     [visitors]
   );
-  const shown = visitors.filter((v) => FILTERS.find((f) => f.key === filter).test(v.verdict));
+  const shown = visitors.filter((v) => FILTERS.find((f) => f.key === filter).test(v.verdict, v));
   const people = visitors.filter((v) => isPerson(v.verdict));
   const real = visitors.filter((v) => v.verdict !== 'test');
   const views = (list) => list.reduce((n, v) => n + v.entries.length, 0);
@@ -293,6 +351,8 @@ export default function LogsPanel({ adminFetch }) {
               address to go on, and mostly come out unknown. Local test runs are counted apart.
             </p>
           </Card>
+
+          <ReferralSummary visitors={real} />
 
           <RelightSummary entries={people.flatMap((v) => v.entries)} />
 
