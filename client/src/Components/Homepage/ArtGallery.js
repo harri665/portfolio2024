@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import SubdomainNav from './SubdomainNav';
@@ -133,10 +133,6 @@ function coverUrl(p, size) {
   return p.img.replace(/(\/\d{14})?\/small_square\//, `/${size}/`);
 }
 
-const REFLECTED = ['YG6eN3', '8Bvxdn', 'Bkl5Yr', 'L4Z4aA', 'BXxZKr', 'PXzlDn'].map((id) =>
-  coverUrl(WORKS.find((p) => p.id === id), 'small')
-);
-
 const TILT = 12; // degrees
 
 function tilt(event) {
@@ -158,11 +154,9 @@ function untilt(event) {
   event.currentTarget.style.setProperty('--ry', '0deg');
 }
 
-function GRCard({ p, i, motionName, onFocusWork }) {
+function GRCard({ p, i, motionName }) {
   const cardMotion = useGalleryMotion(motionName, i);
   const reduceMotion = useReducedMotion();
-  const focus = () => onFocusWork(coverUrl(p, 'small'));
-  const blur = () => onFocusWork(null);
 
   return (
     <MotionLink
@@ -170,10 +164,6 @@ function GRCard({ p, i, motionName, onFocusWork }) {
       {...cardMotion}
       className="gr-card"
       style={{ ...cardMotion.style, '--ratio': p.r || 16 / 9 }}
-      onPointerEnter={focus}
-      onPointerLeave={blur}
-      onFocus={focus}
-      onBlur={blur}
     >
       <div
         className="gr-stage"
@@ -203,7 +193,7 @@ function GRCard({ p, i, motionName, onFocusWork }) {
   );
 }
 
-function ArtBackdrop({ focus }) {
+function ArtBackdrop() {
   const reduceMotion = useReducedMotion();
   const [started, setStarted] = useState(false);
   const [drawn, setDrawn] = useState(false);
@@ -214,15 +204,13 @@ function ArtBackdrop({ focus }) {
   return (
     <div
       aria-hidden="true"
-      className="gr-backdrop pointer-events-none fixed inset-x-0 top-0 z-0 h-screen transition-opacity duration-1000"
-      style={{ opacity: drawn ? 1 : 0 }}
+      className="pointer-events-none fixed inset-x-0 top-0 z-0 h-screen transition-opacity duration-1000"
+      style={{ opacity: drawn ? 0.8 : 0 }}
     >
       {started && (
         <ErrorBoundary name="scene">
           <Suspense fallback={null}>
             <ArtScene
-              images={REFLECTED}
-              focus={focus}
               still={Boolean(reduceMotion)}
               onFirstFrame={handleFirstFrame}
             />
@@ -235,14 +223,10 @@ function ArtBackdrop({ focus }) {
 
 export default function ArtGallery() {
   const [motionName, setMotionName] = useGalleryMotionName();
-  const focus = useRef(null);
-  const handleFocusWork = useCallback((url) => {
-    focus.current = url;
-  }, []);
 
   return (
     <div className="gx nf gr">
-      <ArtBackdrop focus={focus} />
+      <ArtBackdrop />
       <SubdomainNav currentMode={SITE_MODES.ART} />
 
       <Container as="header" className="gr-hero relative z-[1]">
@@ -260,7 +244,7 @@ export default function ArtGallery() {
       <Container className="relative z-[1] pb-24">
         <div key={motionName} className="gr-grid">
           {WORKS.map((p, i) => (
-            <GRCard key={p.id} p={p} i={i} motionName={motionName} onFocusWork={handleFocusWork} />
+            <GRCard key={p.id} p={p} i={i} motionName={motionName} />
           ))}
         </div>
       </Container>

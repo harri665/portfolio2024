@@ -2,16 +2,21 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 
-import { apiUrl } from '../../utils/api';
+// the art hero's blob. scrolling defocuses it into a warm light behind the first rows of the
+// gallery, which then goes out. `still` (reduced motion) keeps it in place and only fades it
 
-// the rippling knot from the art hero as a polished object. it reflects the renders in the
-// gallery: it drifts through `images`, and takes on whichever one `focus` holds
+const DISTORTION = 0.2;
 
-const HOLD_SECONDS = 6;
-const RIPPLE = 0.17;
-const RIPPLE_FREQ = 8;
+// in viewport heights scrolled
+const MELT = [0, 0.85];
+const GO_OUT = [1.15, 2.5];
+const STILL_FADE = [0.1, 0.7];
 
-export default function ArtScene({ images, focus, still = false, onFirstFrame }) {
+const GROW = 2; // extra scale once it's a light
+const LIGHT = 0.28; // how bright it stays behind the cards
+const BLUR = 0.13; // of the viewport height
+
+export default function ArtScene({ still = false, onFirstFrame }) {
   const compact = useMemo(
     () => window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches ?? false,
     []
@@ -19,44 +24,31 @@ export default function ArtScene({ images, focus, still = false, onFirstFrame })
 
   return (
     <Canvas
-      camera={{ position: [0, 0, 5], fov: 40, near: 1, far: 12 }}
-      dpr={[1, compact ? 1.5 : 1.75]}
+      camera={{ position: [0, 0, 5], fov: 60, near: 0.5, far: 20 }}
+      dpr={[1, 1.5]}
       frameloop={still ? 'demand' : 'always'}
-      gl={{ antialias: true, alpha: true }}
+      gl={{ antialias: false, alpha: true }}
       resize={{ scroll: false }}
       style={{ width: '100%', height: '100%', pointerEvents: 'none' }}
     >
-      <Sculpture
-        images={images}
-        focus={focus}
-        still={still}
-        onFirstFrame={onFirstFrame}
-      />
+      <Blob still={still} samples={compact ? 2 : 4} onFirstFrame={onFirstFrame} />
     </Canvas>
   );
 }
 
-function Sculpture({ images, focus, still, onFirstFrame }) {
+function Blob({ still, samples, onFirstFrame }) {
   const mesh = useRef(null);
   const drawn = useRef(false);
   const time = useRef(2);
-  const spin = useRef(0);
-  const shown = useRef({ url: null, since: 0 });
-  const textures = useReflections(images);
-  const gl = useThree((state) => state.gl);
+  const scroll = useRef(null);
   const invalidate = useThree((state) => state.invalidate);
-
   const uniforms = useMemo(
-    () => ({
-      time: { value: 2 },
-      ripple: { value: RIPPLE },
-      from: { value: blank() },
-      to: { value: blank() },
-      blend: { value: 1 },
-      fade: { value: 1 },
-    }),
+    () => ({ time: { value: 2 }, distortionFactor: { value: DISTORTION } }),
     []
   );
+  const lens = useMemo(() => createLens(samples), [samples]);
+
+  useEffect(() => () => lens.dispose(), [lens]);
 
   useEffect(() => {
     if (!still) {
@@ -67,54 +59,61 @@ function Sculpture({ images, focus, still, onFirstFrame }) {
     return () => window.removeEventListener('scroll', redraw);
   }, [still, invalidate]);
 
-  useFrame(({ viewport, size }, rawDelta) => {
-    const el = mesh.current;
+  // priority 1 takes over rendering from r3f
+  useFrame(({ gl, scene, camera, size, viewport }, rawDelta) => {
     const delta = Math.min(rawDelta, 0.1);
-    const leave = Math.min(1, window.scrollY / Math.max(1, size.height * 0.85));
-    el.visible = leave < 1;
-    // nothing on screen, let the gpu idle under the gallery
-    gl.domElement.style.visibility = leave < 1 ? '' : 'hidden';
-    if (leave >= 1) {
+    const target = window.scrollY / Math.max(1, size.height);
+    // eased so a mouse wheel's steps don't show
+    scroll.current =
+      still || scroll.current === null
+        ? target
+        : THREE.MathUtils.damp(scroll.current, target, 9, delta);
+    const y = scroll.current;
+
+    const melt = still ? 0 : ramp(y, MELT);
+    const out = still ? ramp(y, STILL_FADE) : ramp(y, GO_OUT);
+    gl.domElement.style.visibility = out < 1 ? '' : 'hidden';
+    if (out >= 1) {
       return;
     }
 
     if (!still) {
       time.current += delta;
-      spin.current += delta * 0.05;
     }
     const t = time.current;
+    uniforms.time.value = t;
 
     const wide = size.width >= 900;
-    const unit = Math.min(viewport.height, viewport.width * (wide ? 0.62 : 1.15));
-    el.scale.setScalar(unit * 0.27 * (1 - leave * 0.12));
-    el.position.set(
-      wide ? viewport.width * 0.2 : viewport.width * 0.08,
-      (wide ? 0.07 : 0.17) * viewport.height + leave * viewport.height * 0.42,
-      0
+    const blob = mesh.current;
+    blob.scale.setScalar((wide ? 1.2 : 0.8) * (1 + melt * (wide ? GROW : GROW * 1.6)));
+    blob.position.y = THREE.MathUtils.lerp(
+      wide ? 0.25 : viewport.height * 0.17,
+      -viewport.height * 0.08,
+      melt
     );
-    el.rotation.set(
-      0.2 + Math.sin(t * 0.28) * 0.06 + (still ? 0 : leave * 0.7),
-      Math.sin(t * 0.4) * 0.2 + (still ? 0 : leave * 0.9),
-      spin.current
+    blob.rotation.set(
+      0.2 + Math.sin(t * 0.28) * 0.06,
+      Math.sin(t * 0.5) * 0.2 + melt * 0.6,
+      t * 0.02
     );
 
-    uniforms.time.value = t;
-    uniforms.fade.value = 1 - THREE.MathUtils.smoothstep(leave, 0.35, 0.95);
-    reflect(uniforms, textures.current, images, focus?.current, shown.current, t, delta);
-    if (still) {
-      // no loop to run the crossfade
-      uniforms.blend.value = 1;
-    }
+    // focus goes a bit ahead of size, so it's never a big hard shape sliding under the text
+    const soft = Math.pow(melt, 0.8);
+    lens.render(gl, scene, camera, {
+      radius: soft * BLUR * size.height * viewport.dpr,
+      light: THREE.MathUtils.lerp(1, LIGHT, soft) * (1 - out),
+      warmth: soft * 0.8,
+    });
 
     if (!drawn.current) {
       drawn.current = true;
       onFirstFrame?.();
     }
-  });
+  }, 1);
 
   return (
     <mesh ref={mesh}>
-      {/* fewer segments and the ripples show facets */}
+      {/* needs this many segments or the ripples show up as facets */}
       <torusKnotGeometry args={[0.5, 0.3, 1024, 128, 2]} />
       <shaderMaterial
         uniforms={uniforms}
@@ -126,133 +125,146 @@ function Sculpture({ images, focus, still, onFirstFrame }) {
   );
 }
 
-function useReflections(images) {
-  const textures = useRef(new Map());
-  const invalidate = useThree((state) => state.invalidate);
+// draws the scene to a mipmapped texture, then to the screen through a disc blur. reading the
+// smaller mips keeps it at a few taps however wide the blur gets
+function createLens(samples) {
+  const target = new THREE.WebGLRenderTarget(1, 1, {
+    samples,
+    type: THREE.HalfFloatType,
+    generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
+  });
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      scene: { value: target.texture },
+      resolution: { value: new THREE.Vector2(1, 1) },
+      radius: { value: 0 },
+      light: { value: 1 },
+      warmth: { value: 0 },
+    },
+    vertexShader: lensVertexShader,
+    fragmentShader: lensFragmentShader,
+    blending: THREE.NoBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const geometry = new THREE.PlaneGeometry(2, 2);
+  const quad = new THREE.Mesh(geometry, material);
+  quad.frustumCulled = false;
+  const screen = new THREE.Scene();
+  screen.add(quad);
+  const buffer = new THREE.Vector2();
 
-  useEffect(() => {
-    const loaded = textures.current;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin('anonymous');
-    let gone = false;
-    images.forEach((url) => {
-      // artstation sends no CORS headers. if this fails the studio lights still carry it
-      loader.load(apiUrl(`/proxy/image?url=${encodeURIComponent(url)}`), (texture) => {
-        if (gone) {
-          texture.dispose();
-          return;
-        }
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.wrapS = THREE.MirroredRepeatWrapping;
-        texture.wrapT = THREE.MirroredRepeatWrapping;
-        loaded.set(url, texture);
-        invalidate();
-      }, undefined, () => {});
-    });
-    return () => {
-      gone = true;
-      loaded.forEach((texture) => texture.dispose());
-      loaded.clear();
-    };
-  }, [images, invalidate]);
-
-  return textures;
+  return {
+    render(gl, scene, camera, { radius, light, warmth }) {
+      gl.getDrawingBufferSize(buffer);
+      if (target.width !== buffer.x || target.height !== buffer.y) {
+        target.setSize(buffer.x, buffer.y);
+        material.uniforms.resolution.value.copy(buffer);
+      }
+      material.uniforms.radius.value = radius;
+      material.uniforms.light.value = light;
+      material.uniforms.warmth.value = warmth;
+      gl.setRenderTarget(target);
+      gl.clear();
+      gl.render(scene, camera);
+      gl.setRenderTarget(null);
+      gl.render(screen, camera);
+    },
+    dispose() {
+      target.dispose();
+      material.dispose();
+      geometry.dispose();
+    },
+  };
 }
 
-function reflect(uniforms, textures, images, focused, shown, t, delta) {
-  uniforms.blend.value = Math.min(1, uniforms.blend.value + delta / 1.4);
-  if (uniforms.blend.value < 1) {
-    return;
-  }
-  const ready = images.filter((url) => textures.has(url));
-  if (!ready.length) {
-    return;
-  }
-  let next = shown.url;
-  if (focused && textures.has(focused)) {
-    next = focused;
-  } else if (!next || t - shown.since > HOLD_SECONDS) {
-    next = ready[(ready.indexOf(next) + 1) % ready.length];
-  }
-  if (next === shown.url) {
-    return;
-  }
-  uniforms.from.value = uniforms.to.value;
-  uniforms.to.value = textures.get(next);
-  uniforms.blend.value = 0;
-  shown.url = next;
-  shown.since = t;
-}
-
-function blank() {
-  const texture = new THREE.DataTexture(new Uint8Array([9, 10, 12, 255]), 1, 1);
-  texture.needsUpdate = true;
-  return texture;
+function ramp(value, [start, end]) {
+  return THREE.MathUtils.smoothstep(value, start, end);
 }
 
 const vertexShader = `
+  varying vec2 vUv;
   uniform float time;
-  uniform float ripple;
-  varying vec3 vNormal;
-  varying vec3 vView;
-
-  const float FREQ = ${RIPPLE_FREQ.toFixed(1)};
+  uniform float distortionFactor;
 
   void main() {
+    vUv = uv;
     vec3 p = position;
-    p.x += sin(p.y * FREQ + time) * ripple;
-    float a = FREQ * ripple * cos(position.y * FREQ + time);
-    p.y += cos(p.x * FREQ + time) * ripple;
-    float b = -FREQ * ripple * sin(p.x * FREQ + time);
-
-    // the ripple is two shears, so this is its exact inverse transpose
-    vec3 n = normal;
-    n.y -= a * n.x;
-    n.x -= b * n.y;
-
-    vec4 view = modelViewMatrix * vec4(p, 1.0);
-    vNormal = normalMatrix * n;
-    vView = -view.xyz;
-    gl_Position = projectionMatrix * view;
+    p.x += sin(p.y * 10.0 + time) * distortionFactor;
+    p.y += cos(p.x * 10.0 + time) * distortionFactor;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }
 `;
 
 const fragmentShader = `
-  uniform sampler2D from;
-  uniform sampler2D to;
-  uniform float blend;
-  uniform float fade;
-  varying vec3 vNormal;
-  varying vec3 vView;
+  varying vec2 vUv;
+  uniform float time;
 
-  float softbox(vec3 r, vec3 dir, float size, float blur) {
-    return smoothstep(size - blur, size + blur, dot(r, normalize(dir)));
-  }
+  const vec3 CORAL = vec3(1.0, 0.36, 0.44);
+  const vec3 AMBER = vec3(1.0, 0.68, 0.3);
 
   void main() {
-    vec3 v = normalize(vView);
-    vec3 n = normalize(vNormal);
-    // interpolated normals can tip past the horizon on the crests
-    n = normalize(n - v * min(dot(n, v) - 0.02, 0.0));
-    vec3 r = reflect(-v, n);
+    vec3 normal = normalize(vec3(vUv, 1.0));
+    float fresnel = pow(1.0 - normal.z, 3.0);
 
-    // a blurred read of the render, wrapped round the object. fixed lod because the triangles are
-    // so small that automatic mip picking speckles
-    vec2 uv = 0.5 + r.xy * vec2(0.46, 0.46);
-    vec3 render = mix(textureLod(from, uv, 4.0).rgb, textureLod(to, uv, 4.0).rgb, smoothstep(0.0, 1.0, blend));
+    float r = 0.5 + 0.5 * sin(vUv.x * 2.0 + time * 0.5);
+    float g = 0.5 + 0.5 * cos(vUv.y * 2.0 + time * 0.5);
+    float b = 0.5 + 0.5 * sin((vUv.x + vUv.y) * 4.0 - time * 0.5);
+    vec3 color = vec3(r, g, b);
+    float lum = dot(color, vec3(0.333));
+    vec3 tint = mix(CORAL, AMBER, smoothstep(0.2, 0.8, 0.5 * (r + b)));
+    color = mix(color, tint * (0.55 + lum * 0.8), 0.72);
 
-    float facing = max(dot(n, v), 0.0);
-    float fresnel = 0.35 + 0.65 * pow(1.0 - facing, 4.0);
+    color = mix(color, vec3(0.9, 0.9, 1.0) * fresnel, fresnel * 0.6);
+    color = mix(color, vec3(1.0), fresnel);
+    color = mix(color, vec3(0.8, 0.9, 1.0), fresnel);
 
-    vec3 color = vec3(0.012, 0.013, 0.016);
-    color += render * (0.55 + 0.6 * fresnel);
-    color += vec3(1.0, 0.97, 0.93) * softbox(r, vec3(-0.55, 0.8, 0.45), 0.9, 0.05) * 1.1;
-    color += vec3(0.75, 0.84, 1.0) * softbox(r, vec3(0.95, 0.15, -0.1), 0.88, 0.1) * 0.4;
-    // folds facing away from the key light fall into shade
-    color *= mix(0.3, 1.0, smoothstep(-0.7, 0.6, dot(n, normalize(vec3(-0.4, 0.75, 0.5)))));
+    gl_FragColor = vec4(color, 0.7 + fresnel * 0.4);
+  }
+`;
 
-    gl_FragColor = vec4(color, fade);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
+const lensVertexShader = `
+  void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const lensFragmentShader = `
+  uniform sampler2D scene;
+  uniform vec2 resolution;
+  uniform float radius;
+  uniform float light;
+  uniform float warmth;
+
+  const int TAPS = 24;
+
+  void main() {
+    vec4 color;
+    if (radius < 0.5) {
+      color = textureLod(scene, gl_FragCoord.xy / resolution, 0.0);
+    } else {
+      float lod = max(0.0, log2(radius * 0.5));
+      color = vec4(0.0);
+      float total = 0.0;
+      for (int i = 0; i < TAPS; i++) {
+        float d = sqrt((float(i) + 0.5) / float(TAPS));
+        float a = float(i) * 2.399963;
+        float w = exp(-2.0 * d * d);
+        vec2 at = gl_FragCoord.xy + vec2(cos(a), sin(a)) * d * radius * 2.0;
+        color += textureLod(scene, at / resolution, lod) * w;
+        total += w;
+      }
+      color /= total;
+    }
+    // the blob drifts through mauve and olive, which look muddy as light
+    float lum = dot(color.rgb, vec3(0.333));
+    vec3 warm = lum * mix(vec3(1.75, 0.68, 0.57), vec3(1.65, 0.92, 0.43), gl_FragCoord.x / resolution.x);
+    color.rgb = mix(color.rgb, warm, warmth) * light;
+    color.a *= light;
+    // a wide dim gradient bands badly without this
+    float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    color.rgb = max(color.rgb + noise / 255.0 * step(0.002, color.a), 0.0);
+    gl_FragColor = color;
   }
 `;

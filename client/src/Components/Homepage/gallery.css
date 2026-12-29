@@ -23,12 +23,6 @@
   box-sizing: border-box;
 }
 
-/* the sculpture dims under the nav so its highlights don't wash out the links */
-.gr-backdrop {
-  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.15) 60px, #000 150px);
-  mask-image: linear-gradient(rgb(0 0 0 / 0.15) 60px, #000 150px);
-}
-
 /* leaves room for the top of the first row */
 .gr-hero {
   display: flex;
@@ -39,7 +33,7 @@
   padding-bottom: 2rem;
 }
 @media (max-width: 899px) {
-  /* the sculpture sits above the title here */
+  /* the blob sits above the title here */
   .gr-hero { justify-content: flex-end; min-height: calc(100svh - 11rem); }
 }
 
