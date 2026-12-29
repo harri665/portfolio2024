@@ -1,17 +1,15 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import SubdomainNav from './SubdomainNav';
-import { PrismBackdrop, PrismHero, trackPointer } from './Prism';
+import { afterLoad } from './sceneStart';
+import ErrorBoundary from '../ErrorBoundary';
 import { GalleryMotionPicker, useGalleryMotion, useGalleryMotionName } from './galleryMotion';
 import { SITE_MODES } from '../../utils/siteMode';
 import Container from '../ui/Container';
 import './gallery.css';
 
-const TINTS = [
-  '#171419', '#13161c', '#181414', '#131a18',
-  '#16131c', '#1a1714', '#13181c', '#191317',
-];
+const ArtScene = lazy(() => import(/* webpackChunkName: "art-scene" */ './ArtScene'));
 
 const SOFTWARE = {
   blender:      { ab: 'Bl', fg: '#ec7a1c', slug: 'blender' },
@@ -26,6 +24,7 @@ const SOFTWARE = {
   maya:         { ab: 'My', fg: '#3fb6c9', slug: 'autodeskmaya' },
 };
 
+// r is width / height of the cover, only set when it isn't 16:9
 // project page reads this too, artstation titles can differ in case
 export const WORKS = [
   { t: 'Train Heist Short Animation', video: true, sw: ['blender','houdini','premiere','aftereffects'],
@@ -33,7 +32,7 @@ export const WORKS = [
     id: 'YG6eN3', assets: 6, likes: 2, d: '' },
   { t: 'Beating Heart on Fire', video: true, sw: ['blender','houdini','aftereffects'],
     img: 'https://cdnb.artstation.com/p/assets/images/images/091/843/023/small_square/harri-0118.jpg?1757968844',
-    id: 'Bkl5Yr', assets: 3, likes: 2, d: '' },
+    id: 'Bkl5Yr', r: 9 / 16, assets: 3, likes: 2, d: '' },
   { t: 'IXPE Data Visualization', video: true, sw: ['houdini','blender'],
     img: 'https://cdnb.artstation.com/p/assets/images/images/091/763/703/small_square/harri-screenshot-2025-09-12-140418.jpg?1757707477',
     id: '8Bvxdn', assets: 9, likes: 4,
@@ -43,7 +42,7 @@ export const WORKS = [
     id: '5WxWAz', assets: 3, likes: 3, d: '' },
   { t: 'Benson Boone WIP', sw: ['blender','zbrush','painter'],
     img: 'https://cdna.artstation.com/p/assets/images/images/084/878/808/small_square/harri-untitled15.jpg?1739406617',
-    id: '8BP25Q', assets: 5, likes: 2, d: '' },
+    id: '8BP25Q', r: 9 / 16, assets: 5, likes: 2, d: '' },
   { t: 'Camping Tent', video: true, sw: ['blender','houdini','painter'],
     img: 'https://cdna.artstation.com/p/assets/video_clips/images/087/474/010/small_square/harri-thumb.jpg?1745887579',
     id: 'ZlBz9G', assets: 1, likes: 1,
@@ -54,7 +53,7 @@ export const WORKS = [
     d: 'Virtual spiders that replicate real-life motion for AIMRL — built to train an AI to recognize and drive a micro-robot. Modeled in Blender, 30+ hand-animated templates simulated in Unreal Engine.' },
   { t: 'Chappell Roan at the VMAs', sw: ['blender','painter'],
     img: 'https://cdnb.artstation.com/p/assets/images/images/081/398/697/small_square/harri-render2.jpg?1730156809',
-    id: 'wrOzd5', assets: 2, likes: 1, d: '' },
+    id: 'wrOzd5', r: 9 / 16, assets: 2, likes: 1, d: '' },
   { t: 'Fire Tornado', video: true, sw: ['houdini','blender'],
     img: 'https://cdnb.artstation.com/p/assets/video_clips/images/078/247/277/small_square/harri-thumb.jpg?1721613180',
     id: 'g0ZEnE', assets: 1, likes: 4,
@@ -68,7 +67,7 @@ export const WORKS = [
     d: 'An abstract water-planet simulation built with Houdini\'s FLIP water system.' },
   { t: 'Jaeger - Pacific Rim', video: true, sw: ['blender','painter'],
     img: 'https://cdnb.artstation.com/p/assets/images/images/063/631/107/20230605135702/small_square/harri-rdt-20230208-212005426228820742689064.jpg?1685991422',
-    id: 'blJvrE', assets: 4, likes: 4, d: '' },
+    id: 'blJvrE', r: 1080 / 2203, assets: 4, likes: 4, d: '' },
   { t: 'Roam VR Room', sw: ['blender','painter'],
     img: 'https://cdna.artstation.com/p/assets/images/images/092/634/308/small_square/harri-vrroom.jpg?1760208863',
     id: '4N5KY1', assets: 1, likes: 2, d: '' },
@@ -92,7 +91,7 @@ export const WORKS = [
     id: 'dKNkWw', assets: 1, likes: 1, d: '' },
   { t: 'SRL Intro Animation', video: true, sw: ['blender','aftereffects'],
     img: 'https://cdna.artstation.com/p/assets/covers/images/072/037/714/small_square/harri-harri-screenshot-2024-01-28-225718.jpg?1706507884',
-    id: 'LRd19v', assets: 1, likes: 2, d: '' },
+    id: 'LRd19v', r: 1755 / 922, assets: 1, likes: 2, d: '' },
   { t: 'Apocalypse City', sw: ['blender','painter'],
     img: 'https://cdna.artstation.com/p/assets/images/images/063/629/540/20230605131533/small_square/harri-main.jpg?1685988934',
     id: 'YBRveY', assets: 2, likes: 2, d: '' },
@@ -129,32 +128,73 @@ function ToolBadge({ k }) {
 
 const MotionLink = motion(Link);
 
-function GRCard({ p, i, motionName }) {
+// the urls above are cropped squares, artstation keeps the whole frame at other sizes
+function coverUrl(p, size) {
+  return p.img.replace(/(\/\d{14})?\/small_square\//, `/${size}/`);
+}
+
+const REFLECTED = ['YG6eN3', '8Bvxdn', 'Bkl5Yr', 'L4Z4aA', 'BXxZKr', 'PXzlDn'].map((id) =>
+  coverUrl(WORKS.find((p) => p.id === id), 'small')
+);
+
+const TILT = 12; // degrees
+
+function tilt(event) {
+  if (event.pointerType !== 'mouse') {
+    return;
+  }
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width;
+  const y = (event.clientY - rect.top) / rect.height;
+  el.style.setProperty('--rx', `${(0.5 - y) * TILT}deg`);
+  el.style.setProperty('--ry', `${(x - 0.5) * TILT}deg`);
+  el.style.setProperty('--gx', `${x * 100}%`);
+  el.style.setProperty('--gy', `${y * 100}%`);
+}
+
+function untilt(event) {
+  event.currentTarget.style.setProperty('--rx', '0deg');
+  event.currentTarget.style.setProperty('--ry', '0deg');
+}
+
+function GRCard({ p, i, motionName, onFocusWork }) {
   const cardMotion = useGalleryMotion(motionName, i);
+  const reduceMotion = useReducedMotion();
+  const focus = () => onFocusWork(coverUrl(p, 'small'));
+  const blur = () => onFocusWork(null);
 
   return (
     <MotionLink
       to={`/${p.id}`}
       {...cardMotion}
-      className="gr-card liquid-glass prism-glow lens-art"
-      onPointerMove={trackPointer}
-      data-liquid-glass
-      data-glass-split="0.5"
-      data-glass-bezel="1.0"
+      className="gr-card"
+      style={{ ...cardMotion.style, '--ratio': p.r || 16 / 9 }}
+      onPointerEnter={focus}
+      onPointerLeave={blur}
+      onFocus={focus}
+      onBlur={blur}
     >
-      <span aria-hidden="true" className="liquid-glass-rim" />
-      <div className="gr-thumb" style={{ '--tint': TINTS[i % TINTS.length] }}>
-        <img
-          className="gr-img"
-          src={p.img}
-          alt=""
-          loading="lazy"
-          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-        />
+      <div
+        className="gr-stage"
+        onPointerMove={reduceMotion ? undefined : tilt}
+        onPointerLeave={reduceMotion ? undefined : untilt}
+      >
+        <div className="gr-slab">
+          <div className="gr-face">
+            <img
+              className="gr-img"
+              src={coverUrl(p, 'medium')}
+              srcSet={`${coverUrl(p, 'medium')} 1x, ${coverUrl(p, 'large')} 2x`}
+              alt=""
+              loading={i < 3 ? 'eager' : 'lazy'}
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+          </div>
+        </div>
       </div>
       <div className="gr-body">
         <h2 className="gr-name">{p.t}</h2>
-        {p.d && <p className="gr-desc">{p.d}</p>}
         <div className="gr-tools">
           {p.sw.map((k) => <ToolBadge key={k} k={k} />)}
         </div>
@@ -163,24 +203,65 @@ function GRCard({ p, i, motionName }) {
   );
 }
 
+function ArtBackdrop({ focus }) {
+  const reduceMotion = useReducedMotion();
+  const [started, setStarted] = useState(false);
+  const [drawn, setDrawn] = useState(false);
+  const handleFirstFrame = useCallback(() => setDrawn(true), []);
+
+  useEffect(() => afterLoad(() => setStarted(true)), []);
+
+  return (
+    <div
+      aria-hidden="true"
+      className="gr-backdrop pointer-events-none fixed inset-x-0 top-0 z-0 h-screen transition-opacity duration-1000"
+      style={{ opacity: drawn ? 1 : 0 }}
+    >
+      {started && (
+        <ErrorBoundary name="scene">
+          <Suspense fallback={null}>
+            <ArtScene
+              images={REFLECTED}
+              focus={focus}
+              still={Boolean(reduceMotion)}
+              onFirstFrame={handleFirstFrame}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+    </div>
+  );
+}
+
 export default function ArtGallery() {
   const [motionName, setMotionName] = useGalleryMotionName();
+  const focus = useRef(null);
+  const handleFocusWork = useCallback((url) => {
+    focus.current = url;
+  }, []);
+
   return (
     <div className="gx nf gr">
-      <PrismBackdrop lens="art" tone="page" />
+      <ArtBackdrop focus={focus} />
       <SubdomainNav currentMode={SITE_MODES.ART} />
 
-      <PrismHero
-        fullHeight
-        peek
-        align="left"
-        title="3D art"
-        subtitle={`${WORKS.length} projects in modeling, animation, and simulation.`}
-      />
+      <Container as="header" className="gr-hero relative z-[1]">
+        <h1 className="hero-rise text-6xl font-semibold leading-none tracking-tight text-ink sm:text-8xl lg:text-9xl">
+          3D art
+        </h1>
+        <p
+          className="hero-rise mt-5 max-w-2xl text-base leading-relaxed text-ink-2 sm:text-lg"
+          style={{ animationDelay: '80ms' }}
+        >
+          {WORKS.length} projects in modeling, animation, and simulation.
+        </p>
+      </Container>
 
-      <Container className="relative z-[1] pb-16">
-        <div key={motionName} className="gr-grid" data-prism-panel>
-          {WORKS.map((p, i) => <GRCard key={p.id} p={p} i={i} motionName={motionName} />)}
+      <Container className="relative z-[1] pb-24">
+        <div key={motionName} className="gr-grid">
+          {WORKS.map((p, i) => (
+            <GRCard key={p.id} p={p} i={i} motionName={motionName} onFocusWork={handleFocusWork} />
+          ))}
         </div>
       </Container>
       <GalleryMotionPicker name={motionName} onChange={setMotionName} />

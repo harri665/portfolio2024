@@ -23,81 +23,128 @@
   box-sizing: border-box;
 }
 
+/* the sculpture dims under the nav so its highlights don't wash out the links */
+.gr-backdrop {
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.15) 60px, #000 150px);
+  mask-image: linear-gradient(rgb(0 0 0 / 0.15) 60px, #000 150px);
+}
+
+/* leaves room for the top of the first row */
+.gr-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(100svh - 15rem);
+  padding-top: 6rem;
+  padding-bottom: 2rem;
+}
+@media (max-width: 899px) {
+  /* the sculpture sits above the title here */
+  .gr-hero { justify-content: flex-end; min-height: calc(100svh - 11rem); }
+}
+
+/* justified rows, every render whole: width grows with aspect ratio so a row shares one height */
 .gr-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px;
+  --row: 270px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px 20px;
+}
+/* keeps a short last row at its natural size */
+.gr-grid::after {
+  content: "";
+  flex: 90 1 0;
 }
 
 @media (max-width: 1023px) {
-  .gr-grid { grid-template-columns: repeat(2, 1fr); }
+  .gr-grid { --row: 230px; gap: 32px 16px; }
 }
-
 @media (max-width: 639px) {
-  .gr-grid { grid-template-columns: 1fr; }
+  .gr-grid { --row: 200px; gap: 30px 14px; }
+  .gr-grid::after { content: none; }
 }
 
+/* grow is x10 because growth under 1 in total won't fill the row (a lone portrait on a phone) */
 .gr-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  cursor: pointer;
-  text-decoration: none;
+  flex: calc(var(--ratio) * 10) 1 calc(var(--ratio) * var(--row));
+  max-width: 100%;
+  min-width: 0;
   color: inherit;
+  text-decoration: none;
+}
+.gr-card:focus-visible { outline: none; }
+.gr-card:focus-visible .gr-slab {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 5px;
 }
 
-.gr-thumb {
+.gr-stage { perspective: 1000px; }
+
+/* a slab, not a flat card: the plate behind shows as an edge once it turns */
+.gr-slab {
   position: relative;
-  z-index: 2;
-  aspect-ratio: 4 / 3;
-  background: var(--tint, #141417);
-  border-bottom: 1px solid var(--hairline);
-  overflow: hidden;
+  aspect-ratio: var(--ratio);
+  border-radius: 6px;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.gr-img {
+.gr-slab::before {
+  content: "";
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  background: #3d414b;
+  box-shadow: 0 24px 50px rgb(0 0 0 / 0.55);
+  transform: translateZ(-22px);
+}
+.gr-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #101116;
+}
+.gr-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(60% 80% at var(--gx, 50%) var(--gy, 0%), rgb(255 255 255 / 0.13), transparent);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  background-size: 100% 100%;
+  opacity: 0.5;
+  transition: opacity 0.3s ease;
+}
+.gr-card:hover .gr-face::after { opacity: 1; }
+.gr-img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  display: block;
-  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.gr-card:hover .gr-img { transform: scale(1.03); }
 
+/* above the slab's shadow */
 .gr-body {
   position: relative;
-  z-index: 2;
-  flex: 1;
+  z-index: 1;
   display: flex;
-  flex-direction: column;
-  padding: 16px 18px 18px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 14px;
 }
 .gr-name {
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
+  line-height: 26px;
   color: var(--text);
-}
-.gr-desc {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .gr-tools {
   display: flex;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 14px;
+  gap: 5px;
 }
 
 .nf-tool {
@@ -307,8 +354,6 @@
 .gd-comments { max-width: 760px; margin-top: 22px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .gr-card,
-  .gr-img { transition: none; }
-  .gr-card:hover .gr-img { transform: none; }
+  .gr-slab { transition: none; }
   .gd-asset-focus { animation: none; }
 }

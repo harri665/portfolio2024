@@ -11,9 +11,8 @@ import {
 
 import { HOVER_LIFT, useScrollReveal } from './Prism';
 
-// ?reveal=rise|scrub|focus|jelly to try the different card motions
-// only translate/scale/opacity here, the glass pass can't follow rotate/skew/blur/clip
-export const GALLERY_MOTIONS = ['rise', 'scrub', 'focus', 'jelly'];
+// ?reveal=stand|rise|scrub|focus|jelly to try the different card motions
+export const GALLERY_MOTIONS = ['stand', 'rise', 'scrub', 'focus', 'jelly'];
 const STORAGE_KEY = 'galleryReveal';
 
 function initialMotion() {
@@ -33,7 +32,7 @@ function initialMotion() {
   } catch {
     // storage blocked
   }
-  return 'rise';
+  return 'stand';
 }
 
 // key the grid by name, each motion has its own hooks so switching has to remount
@@ -54,7 +53,17 @@ export function useGalleryMotion(name, index) {
   return (HOOKS[name] || useRise)(index);
 }
 
-const HOOKS = { rise: useRise, scrub: useScrub, focus: useFocus, jelly: useJelly };
+const HOOKS = { stand: useStand, rise: useRise, scrub: useScrub, focus: useFocus, jelly: useJelly };
+
+// lies back when it comes in at the bottom, upright once all of it is on screen
+function useStand() {
+  const ref = useRef(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end end'] });
+  const progress = useTransform(scrollYProgress, easeOutCubic);
+  const rotateX = useTransform(progress, [0, 1], [30, 0]);
+  const y = useTransform(progress, [0, 1], [24, 0]);
+  return { ref, style: { rotateX, y, transformPerspective: 1400, transformOrigin: '50% 100%' } };
+}
 
 function useRise(index) {
   return { ...useScrollReveal(index), whileHover: HOVER_LIFT };
