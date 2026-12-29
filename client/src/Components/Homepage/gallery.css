@@ -239,29 +239,20 @@
   line-height: 1.5;
 }
 
+/* justified rows: width grows with aspect ratio so every tile in a row is the same height */
 .gd-assets {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  --row: 300px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 18px;
 }
-.gd-span-2 { grid-column: span 2; }
-.gd-span-3 { grid-column: span 3; }
-.gd-span-6 { grid-column: span 6; }
-
-@media (max-width: 1023px) {
-  .gd-assets { grid-template-columns: repeat(2, 1fr); }
-  .gd-span-2,
-  .gd-span-3 { grid-column: span 1; }
-  .gd-span-6 { grid-column: span 2; }
-}
 @media (max-width: 639px) {
-  .gd-assets { grid-template-columns: 1fr; }
-  .gd-span-2,
-  .gd-span-3,
-  .gd-span-6 { grid-column: span 1; }
+  .gd-assets { --row: 200px; gap: 14px; }
 }
 .gd-asset {
   position: relative;
+  flex: var(--ratio) 1 calc(var(--ratio) * var(--row));
+  max-width: min(100%, calc(var(--ratio) * 40rem));
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 14px 44px rgba(0, 0, 0, 0.3);

@@ -65,22 +65,18 @@ function getAssetAspectRatio(asset) {
   return dimensions.width / dimensions.height;
 }
 
-function getAssetSpan(asset) {
-  const ratio = getAssetAspectRatio(asset);
+// artstation serves one upload at several sizes under the same asset id folders
+function assetPath(url) {
+  return (url || '').split('?')[0].match(/\/images\/((?:\d{3}\/){3})/)?.[1] || '';
+}
 
-  if (!ratio) {
-    return asset.asset_type === 'video_clip' ? 3 : 2;
-  }
-
-  if (ratio >= 1.9) {
-    return 6;
-  }
-
-  if (ratio >= 1.2) {
-    return 3;
-  }
-
-  return 2;
+// the cover is usually one of the images, show it once (and at full size) instead of twice
+function splitLead(assets, coverUrl) {
+  const path = assetPath(coverUrl);
+  const lead = path
+    ? assets.find((asset) => asset.asset_type === 'image' && assetPath(asset.image_url) === path)
+    : null;
+  return { lead, rest: lead ? assets.filter((asset) => asset !== lead) : assets };
 }
 
 function getAssetFrameStyle(asset) {
@@ -164,7 +160,7 @@ const ArtProject = () => {
   const hasOverview = hasText(project.description_html);
   // artstation lowercases titles sometimes ("Roam Vr Room"), the gallery's are hand typed
   const title = WORKS.find((w) => w.id === identifier || w.id === project.hash_id)?.t || project.title;
-  const showGallery = !(assets.length === 1 && assets[0].asset_type === 'image' && project.cover_url);
+  const { lead, rest } = splitLead(assets, project.cover_url);
 
   return (
     <PageShell cover={project.cover_url}>
@@ -177,7 +173,16 @@ const ArtProject = () => {
 
       {project.cover_url && (
         <Reveal className="gd-cover">
-          <img src={project.cover_url} alt={title} />
+          <img
+            ref={(el) => {
+              if (lead) {
+                assetRefs.current[lead.id] = el?.parentElement;
+              }
+            }}
+            id={lead?.id}
+            src={lead?.image_url || project.cover_url}
+            alt={title}
+          />
         </Reveal>
       )}
 
@@ -222,13 +227,13 @@ const ArtProject = () => {
         </div>
       )}
 
-      {showGallery && (
+      {rest.length > 0 && (
         <section className="gd-gallery">
           <div className="gd-gallery-head">
             <h2 className="gd-label">Gallery</h2>
           </div>
           <div className="gd-assets">
-            {assets.map((asset, index) => (
+            {rest.map((asset, index) => (
               <AssetTile
                 key={asset.id}
                 index={index}
@@ -236,7 +241,8 @@ const ArtProject = () => {
                   assetRefs.current[asset.id] = el;
                 }}
                 id={asset.id}
-                className={`gd-asset gd-span-${getAssetSpan(asset)}`}
+                className="gd-asset"
+                style={{ '--ratio': getAssetAspectRatio(asset) || 16 / 9 }}
               >
                 <div className="gd-asset-frame" style={getAssetFrameStyle(asset)}>
                   {asset.asset_type === 'image' ? (
